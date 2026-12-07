@@ -391,8 +391,11 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
                             [{m.status.toUpperCase()}] {m.id}: {p1?.name} vs {p2?.name}
                           </div>
                           <div className="text-[11px] text-[#8B8987]">
-                            {m.hasGames ? `${m.games.length} simulated game(s) ready` : 'No game simulated yet'} •{' '}
-                            Pace: {m.moveIntervalMs}ms • {formatUkDateTime(m.scheduledAt)}
+                            {m.hasGames
+                              ? `${m.games.length} simulated game(s) ready${m.status === 'upcoming' && m.scheduledAt ? ` • Auto-starts at ${formatUkDateTime(m.scheduledAt)}` : ''}`
+                              : 'No game simulated yet (run Match Simulator & Save Ready to auto-start)'}{' '}
+                            • Pace: {m.moveIntervalMs}ms
+                            {m.status !== 'upcoming' || !m.hasGames ? ` • ${formatUkDateTime(m.scheduledAt)}` : ''}
                             {m.liveState
                               ? ` • Airing G${m.liveState.currentGameNumber} Ply ${m.liveState.visiblePly}`
                               : ''}

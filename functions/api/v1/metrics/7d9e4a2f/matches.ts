@@ -134,12 +134,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         await advanceBracket(env.DB, match, winnerId, loserId);
       }
     } else {
+      const clearExpiredSched =
+        match.scheduled_at && Date.parse(match.scheduled_at) <= Date.now() ? null : match.scheduled_at;
       await env.DB.prepare(
         `UPDATE matches
-         SET move_interval_ms = ?, updated_at = ?
+         SET move_interval_ms = ?, scheduled_at = ?, updated_at = ?
          WHERE id = ?`
       )
-        .bind(interval, nowIso, matchId)
+        .bind(interval, clearExpiredSched, nowIso, matchId)
         .run();
     }
 
@@ -273,7 +275,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     await env.DB.prepare(
       `UPDATE matches
        SET status = 'upcoming', winner_id = NULL, loser_id = NULL,
-           voting_locked = 0, broadcast_started_at = NULL, broadcast_paused_at = NULL,
+           voting_locked = 0, scheduled_at = NULL,
+           broadcast_started_at = NULL, broadcast_paused_at = NULL,
            updated_at = ?
        WHERE id = ?`
     )

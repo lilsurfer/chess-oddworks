@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MatchSummary, Teacher, TournamentPayload } from './types';
 import { fetchTournament, submitVote } from './lib/api';
 import { Layout, NavTab } from './components/Layout';
@@ -28,6 +28,7 @@ export function App() {
   const [voteModalMatchId, setVoteModalMatchId] = useState<string | null>(null);
   const [showControl, setShowControl] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const triggeredTargetRef = useRef<string | null>(null);
 
   const loadTournament = useCallback(async () => {
     try {
@@ -63,6 +64,26 @@ export function App() {
   }, [data]);
 
   const liveMatch = data?.matches.find((m) => m.status === 'live') ?? null;
+
+  // Immediately refresh from server when the active countdown reaches zero
+  useEffect(() => {
+    if (!data || liveMatch) return;
+    const nextId = data.settings.next_match_id;
+    const nextMatch =
+      data.matches.find((m) => m.id === nextId && m.status === 'upcoming') ??
+      data.matches.find((m) => m.status === 'upcoming' && m.player1Id && m.player2Id && m.scheduledAt);
+    const targetIso = nextMatch?.scheduledAt || data.settings.next_match_at;
+    if (!targetIso) return;
+    const targetMs = Date.parse(targetIso);
+    if (Number.isNaN(targetMs)) return;
+
+    const alignedNow = nowMs + serverOffsetMs;
+    const triggerKey = `${nextMatch?.id ?? 'hero'}:${targetIso}`;
+    if (alignedNow >= targetMs && triggeredTargetRef.current !== triggerKey) {
+      triggeredTargetRef.current = triggerKey;
+      void loadTournament();
+    }
+  }, [data, liveMatch, nowMs, serverOffsetMs, loadTournament]);
 
   const handleOpenMatch = (match: MatchSummary) => {
     if (match.status === 'live') {

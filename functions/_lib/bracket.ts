@@ -167,6 +167,38 @@ export async function advanceBracket(
 }
 
 export async function reconcileLiveMatches(db: D1Database, nowMs = Date.now()): Promise<void> {
+  // 1. Auto-start scheduled upcoming matches once scheduled_at is reached and a simulated game is ready
+  const { results: upcomingScheduled } = await db
+    .prepare(
+      `SELECT m.* FROM matches m
+       WHERE m.status = 'upcoming'
+         AND m.scheduled_at IS NOT NULL
+         AND m.player1_id IS NOT NULL
+         AND m.player2_id IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM games g WHERE g.match_id = m.id AND g.is_archived = 0
+         )`
+    )
+    .all<MatchRow>();
+
+  for (const match of upcomingScheduled) {
+    if (!match.scheduled_at) continue;
+    const schedMs = Date.parse(match.scheduled_at);
+    if (Number.isNaN(schedMs) || schedMs > nowMs) continue;
+
+    await db
+      .prepare(
+        `UPDATE matches
+         SET status = 'live', voting_locked = 1,
+             broadcast_started_at = ?, broadcast_paused_at = NULL,
+             winner_id = NULL, loser_id = NULL, updated_at = ?
+         WHERE id = ? AND status = 'upcoming'`
+      )
+      .bind(match.scheduled_at, new Date(nowMs).toISOString(), match.id)
+      .run();
+  }
+
+  // 2. Reconcile active live matches that have finished airing
   const { results: liveMatches } = await db
     .prepare(`SELECT * FROM matches WHERE status = 'live' AND broadcast_paused_at IS NULL`)
     .all<MatchRow>();

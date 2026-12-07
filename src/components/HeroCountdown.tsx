@@ -183,6 +183,12 @@ export function HeroCountdown({
               </div>
             ))}
           </div>
+
+          {countdown.isExpired && nextMatch?.status === 'upcoming' && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#E58F2A]/15 border border-[#E58F2A]/40 text-xs font-display font-bold text-[#E58F2A] animate-pulse">
+              Match Imminent — Awaiting Broadcast
+            </div>
+          )}
         </div>
 
         {/* Right: Featured Matchup + Inline Fan Vote */}
