@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Cpu,
   Download,
+  Eye,
+  EyeOff,
   Lock,
   LogOut,
   Pause,
@@ -40,6 +42,8 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
   const [state, setState] = useState<AdminStatePayload | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [passcode, setPasscode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [submittingAuth, setSubmittingAuth] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ControlTab>('simulator');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
@@ -91,13 +95,19 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingAuth) return;
+    const cleaned = passcode.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    if (!cleaned) return;
     setAuthError(null);
+    setSubmittingAuth(true);
     try {
-      await adminLogin(passcode);
+      await adminLogin(cleaned);
       setPasscode('');
       await loadAdminState();
     } catch {
       setAuthError('Invalid verification');
+    } finally {
+      setSubmittingAuth(false);
     }
   };
 
@@ -150,20 +160,34 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
           </div>
 
           <div className="p-5 space-y-4">
-            <input
-              type="password"
-              autoFocus
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder="Access key"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-[#21201D] border border-[#3E3B37] text-sm text-white placeholder-[#8B8987] focus:outline-none focus:border-[#81B64C]"
-            />
+            <div className="relative">
+              <input
+                type={showPasscode ? 'text' : 'password'}
+                name="operator-key"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="Access key"
+                className="w-full pl-3.5 pr-10 py-2.5 rounded-lg bg-[#21201D] border border-[#3E3B37] text-sm text-white placeholder-[#8B8987] focus:outline-none focus:border-[#81B64C]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPasscode((v) => !v)}
+                aria-label={showPasscode ? 'Hide access key' : 'Show access key'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8B8987] hover:text-white cursor-pointer"
+              >
+                {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
             {authError && <div className="text-xs text-[#FF9B99]">{authError}</div>}
             <button
               type="submit"
+              disabled={submittingAuth}
               className="btn-chess-green w-full py-2.5 rounded-lg font-display font-bold text-xs cursor-pointer"
             >
-              Unlock
+              {submittingAuth ? 'Verifying...' : 'Unlock'}
             </button>
           </div>
         </form>
