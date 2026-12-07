@@ -29,6 +29,9 @@ export function App() {
   const [showControl, setShowControl] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const triggeredTargetRef = useRef<string | null>(null);
+  const retryCountRef = useRef<number>(0);
+  const autoEnteredLiveIdsRef = useRef<Set<string>>(new Set());
+  const wasWatchingCountdownRef = useRef<string | null>(null);
 
   const loadTournament = useCallback(async () => {
     try {
@@ -65,25 +68,52 @@ export function App() {
 
   const liveMatch = data?.matches.find((m) => m.status === 'live') ?? null;
 
-  // Immediately refresh from server when the active countdown reaches zero
+  // Track which scheduled match is on the hero countdown, poll immediately at zero, and auto-open Live Arena
   useEffect(() => {
-    if (!data || liveMatch) return;
+    if (!data) return;
+
+    if (liveMatch) {
+      if (
+        view.kind === 'tab' &&
+        view.tab === 'bracket' &&
+        wasWatchingCountdownRef.current === liveMatch.id &&
+        !autoEnteredLiveIdsRef.current.has(liveMatch.id)
+      ) {
+        autoEnteredLiveIdsRef.current.add(liveMatch.id);
+        setView({ kind: 'live', matchId: liveMatch.id });
+      }
+      return;
+    }
+
+    const scheduledUpcoming = data.matches
+      .filter((m) => m.status === 'upcoming' && m.player1Id && m.player2Id && m.scheduledAt)
+      .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!));
     const nextId = data.settings.next_match_id;
+    const configuredNext = data.matches.find(
+      (m) => m.id === nextId && m.status === 'upcoming' && m.player1Id && m.player2Id
+    );
     const nextMatch =
-      data.matches.find((m) => m.id === nextId && m.status === 'upcoming') ??
-      data.matches.find((m) => m.status === 'upcoming' && m.player1Id && m.player2Id && m.scheduledAt);
+      (configuredNext?.scheduledAt ? configuredNext : undefined) ?? scheduledUpcoming[0];
     const targetIso = nextMatch?.scheduledAt || data.settings.next_match_at;
-    if (!targetIso) return;
+    if (!nextMatch || !targetIso) return;
+
     const targetMs = Date.parse(targetIso);
     if (Number.isNaN(targetMs)) return;
 
+    wasWatchingCountdownRef.current = nextMatch.id;
+
     const alignedNow = nowMs + serverOffsetMs;
-    const triggerKey = `${nextMatch?.id ?? 'hero'}:${targetIso}`;
-    if (alignedNow >= targetMs && triggeredTargetRef.current !== triggerKey) {
+    const triggerKey = `${nextMatch.id}:${targetIso}`;
+    if (triggeredTargetRef.current !== triggerKey) {
       triggeredTargetRef.current = triggerKey;
+      retryCountRef.current = 0;
+    }
+
+    if (alignedNow >= targetMs && retryCountRef.current < 8) {
+      retryCountRef.current += 1;
       void loadTournament();
     }
-  }, [data, liveMatch, nowMs, serverOffsetMs, loadTournament]);
+  }, [data, liveMatch, view, nowMs, serverOffsetMs, loadTournament]);
 
   const handleOpenMatch = (match: MatchSummary) => {
     if (match.status === 'live') {

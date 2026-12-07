@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Dices, Play, Radio, RefreshCw, Save, CheckCircle2 } from 'lucide-react';
+import { CalendarClock, Dices, Play, Radio, RefreshCw, Save, CheckCircle2, Sparkles } from 'lucide-react';
 import { AdminMatchRecord, GameRecord, Teacher } from '../../types';
 import { simulateMatchSeries, SimulationProgress, SimulatedMatchOutput } from '../../engine/simulator';
 import { adminMatchAction } from '../../lib/api';
+import { formatUkDateTime, isoToUkDateTimeLocal, ukDateTimeLocalToIso } from '../../lib/time';
 import { ChessBoard } from '../ChessBoard';
 import { GameReviewView } from '../GameReviewView';
 import { TeacherAvatar } from '../TeacherAvatar';
@@ -41,9 +42,41 @@ export function SimulatorTab({
   const [error, setError] = useState<string | null>(null);
   const [showFullPreviewReview, setShowFullPreviewReview] = useState(false);
 
+  // Single-match schedule helper state
+  const [planUkLocal, setPlanUkLocal] = useState<string>(() =>
+    isoToUkDateTimeLocal(new Date(Date.now() + 5 * 60_000).toISOString())
+  );
+
+  // Batch auto-planner state
+  const [batchStartUk, setBatchStartUk] = useState<string>(() =>
+    isoToUkDateTimeLocal(new Date(Date.now() + 5 * 60_000).toISOString())
+  );
+  const [batchSpacingMins, setBatchSpacingMins] = useState<number>(15);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchBanner, setBatchBanner] = useState<string | null>(null);
+
   const selectedMatch = readyMatches.find((m) => m.id === selectedMatchId) ?? readyMatches[0];
   const p1 = selectedMatch?.player1Id ? teacherMap.get(selectedMatch.player1Id) : null;
   const p2 = selectedMatch?.player2Id ? teacherMap.get(selectedMatch.player2Id) : null;
+
+  useEffect(() => {
+    if (!selectedMatch) return;
+    if (selectedMatch.scheduledAt && Date.parse(selectedMatch.scheduledAt) > Date.now()) {
+      setPlanUkLocal(isoToUkDateTimeLocal(selectedMatch.scheduledAt));
+    } else {
+      setPlanUkLocal(isoToUkDateTimeLocal(new Date(Date.now() + 5 * 60_000).toISOString()));
+    }
+  }, [selectedMatch?.id]);
+
+  const unsimulatedReadyMatches = useMemo(
+    () =>
+      readyMatches.filter((m) => m.status === 'upcoming' && !m.hasGames),
+    [readyMatches]
+  );
+
+  const applyOffsetMinutes = (mins: number) => {
+    setPlanUkLocal(isoToUkDateTimeLocal(new Date(Date.now() + mins * 60_000).toISOString()));
+  };
 
   const runSimulation = async () => {
     if (!selectedMatch || !p1 || !p2) return;
@@ -73,7 +106,10 @@ export function SimulatorTab({
     }
   };
 
-  const handlePublish = async (publishMode: 'ready' | 'live' | 'completed') => {
+  const handlePublish = async (
+    publishMode: 'ready' | 'live' | 'completed',
+    scheduleOptions?: { scheduledAt: string; setAsNextHero: boolean }
+  ) => {
     if (!selectedMatch || !preview) return;
     setSaving(true);
     setError(null);
@@ -85,6 +121,8 @@ export function SimulatorTab({
         games: preview.games,
         publishMode,
         moveIntervalMs,
+        scheduledAt: scheduleOptions?.scheduledAt,
+        setAsNextHero: scheduleOptions?.setAsNextHero,
       });
       await onRefresh();
       setStatusMsg(
@@ -92,12 +130,73 @@ export function SimulatorTab({
           ? `${selectedMatch.id} saved and LIVE broadcast started!`
           : publishMode === 'completed'
             ? `${selectedMatch.id} published as completed and bracket updated!`
-            : `${selectedMatch.id} simulation saved as ready!`
+            : scheduleOptions?.scheduledAt
+              ? `${selectedMatch.id} saved & scheduled to auto-start at ${formatUkDateTime(scheduleOptions.scheduledAt)}!`
+              : `${selectedMatch.id} simulation saved as ready!`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save simulation');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleBatchPlanAll = async () => {
+    if (unsimulatedReadyMatches.length === 0 || running || batchRunning) return;
+    setError(null);
+    setStatusMsg(null);
+    setPreview(null);
+    setRunning(true);
+    setBatchRunning(true);
+
+    const startIso = ukDateTimeLocalToIso(batchStartUk);
+    const baseMs = Math.max(Date.now() + 60_000, Date.parse(startIso) || Date.now() + 60_000);
+    const spacingMs = Math.max(1, batchSpacingMins) * 60_000;
+
+    try {
+      for (let i = 0; i < unsimulatedReadyMatches.length; i++) {
+        const m = unsimulatedReadyMatches[i];
+        const t1 = teacherMap.get(m.player1Id ?? '');
+        const t2 = teacherMap.get(m.player2Id ?? '');
+        if (!t1 || !t2) continue;
+
+        const whiteFirst = Math.random() < 0.5;
+        const whiteTeacher = whiteFirst ? t1 : t2;
+        const blackTeacher = whiteFirst ? t2 : t1;
+        const targetIso = new Date(baseMs + i * spacingMs).toISOString();
+
+        setBatchBanner(
+          `Match ${i + 1}/${unsimulatedReadyMatches.length} (${m.id}: ${t1.name} vs ${t2.name}) -> ${formatUkDateTime(targetIso)}`
+        );
+
+        const output = await simulateMatchSeries({
+          matchId: m.id,
+          whiteTeacher,
+          blackTeacher,
+          onProgress: (p) => setProgress(p),
+        });
+
+        await adminMatchAction({
+          action: 'save_simulation',
+          matchId: m.id,
+          games: output.games,
+          publishMode: 'ready',
+          moveIntervalMs,
+          scheduledAt: targetIso,
+          setAsNextHero: i === 0,
+        });
+      }
+
+      await onRefresh();
+      setStatusMsg(
+        `Planned & armed ${unsimulatedReadyMatches.length} matches starting ${formatUkDateTime(new Date(baseMs).toISOString())} (every ${batchSpacingMins} min).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Batch match planning failed');
+    } finally {
+      setBatchBanner(null);
+      setBatchRunning(false);
+      setRunning(false);
     }
   };
 
@@ -183,7 +282,11 @@ export function SimulatorTab({
           </div>
           <div className="md:col-span-8 space-y-3">
             <div className="text-xs font-display font-bold uppercase tracking-wider text-[#81B64C]">
-              {progress.phase === 'analyzing' ? 'Stockfish Post-Game Analysis' : 'Simulating Match'}
+              {batchBanner
+                ? `Batch Planner • ${batchBanner}`
+                : progress.phase === 'analyzing'
+                  ? 'Stockfish Post-Game Analysis'
+                  : 'Simulating Match'}
             </div>
             <div className="font-display font-bold text-base text-white">{progress.message}</div>
             {progress.totalPlies ? (
@@ -261,6 +364,53 @@ export function SimulatorTab({
             </div>
           </div>
 
+          <div className="bg-[#262421] border border-[#3A3733] rounded-lg p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-display font-bold text-white flex items-center gap-1.5">
+                <CalendarClock className="w-4 h-4 text-[#81B64C]" />
+                Plan & Auto-Start Schedule (UK Time — Europe/London)
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {[
+                  { label: '+2 min', mins: 2 },
+                  { label: '+5 min', mins: 5 },
+                  { label: '+15 min', mins: 15 },
+                  { label: '+1 hr', mins: 60 },
+                ].map((opt) => (
+                  <button
+                    key={opt.mins}
+                    type="button"
+                    onClick={() => applyOffsetMinutes(opt.mins)}
+                    className="px-2 py-1 rounded bg-[#21201D] hover:bg-[#34312D] border border-[#3E3B37] text-[11px] font-semibold text-[#BABABA] hover:text-white cursor-pointer"
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="datetime-local"
+                value={planUkLocal}
+                onChange={(e) => setPlanUkLocal(e.target.value)}
+                className="px-3 py-2 rounded-lg bg-[#21201D] border border-[#3E3B37] text-xs text-white"
+              />
+              <button
+                disabled={saving || !planUkLocal}
+                onClick={() =>
+                  handlePublish('ready', {
+                    scheduledAt: ukDateTimeLocalToIso(planUkLocal),
+                    setAsNextHero: true,
+                  })
+                }
+                className="btn-chess-green px-4 py-2 rounded-lg text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                Save & Schedule Auto-Start
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {preview.games.map((g) => (
               <div
@@ -311,6 +461,65 @@ export function SimulatorTab({
           {error}
         </div>
       )}
+
+      {/* Batch Match Auto-Planner */}
+      <div className="bg-[#21201D] border border-[#3A3733] rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[#81B64C]" />
+              Batch Plan & Auto-Schedule Ready Matches
+            </h4>
+            <p className="text-xs text-[#8B8987]">
+              Pre-simulate all {unsimulatedReadyMatches.length} unsimulated ready match(es) and queue them to auto-start back-to-back.
+            </p>
+          </div>
+          {unsimulatedReadyMatches.length > 0 && (
+            <span className="px-2.5 py-1 rounded bg-[#262421] border border-[#3A3733] text-[11px] font-display font-bold text-[#81B64C]">
+              {unsimulatedReadyMatches.map((m) => m.id).join(', ')}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-5 space-y-1">
+            <label className="block text-xs text-[#BABABA]">First Match Kickoff (UK Time)</label>
+            <input
+              type="datetime-local"
+              value={batchStartUk}
+              onChange={(e) => setBatchStartUk(e.target.value)}
+              disabled={running}
+              className="w-full px-3 py-2 rounded-lg bg-[#262421] border border-[#3E3B37] text-xs text-white"
+            />
+          </div>
+          <div className="md:col-span-3 space-y-1">
+            <label className="block text-xs text-[#BABABA]">Gap Between Matches (min)</label>
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              value={batchSpacingMins}
+              onChange={(e) => setBatchSpacingMins(Number(e.target.value) || 15)}
+              disabled={running}
+              className="w-full px-3 py-2 rounded-lg bg-[#262421] border border-[#3E3B37] text-xs text-white"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <button
+              onClick={handleBatchPlanAll}
+              disabled={running || unsimulatedReadyMatches.length === 0}
+              className="btn-chess-green w-full py-2.5 px-4 rounded-lg font-display font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <CalendarClock className="w-4 h-4" />
+              {batchRunning
+                ? 'Batch Simulating...'
+                : unsimulatedReadyMatches.length === 0
+                  ? 'All Ready Matches Simulated'
+                  : `Simulate & Schedule All (${unsimulatedReadyMatches.length})`}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

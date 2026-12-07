@@ -124,11 +124,18 @@ export function HeroCountdown({
     );
   }
 
-  // Find next upcoming match
+  // Find next upcoming match (prioritize configured next_match_id if upcoming & scheduled, else earliest scheduled)
+  const scheduledUpcoming = matches
+    .filter((m) => m.status === 'upcoming' && m.player1Id && m.player2Id && m.scheduledAt)
+    .sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!));
   const nextId = settings.next_match_id;
+  const configuredNext = matches.find(
+    (m) => m.id === nextId && m.status === 'upcoming' && m.player1Id && m.player2Id
+  );
   const nextMatch =
-    matches.find((m) => m.id === nextId && m.status === 'upcoming') ??
-    matches.find((m) => m.status === 'upcoming' && m.player1Id && m.player2Id && m.scheduledAt) ??
+    (configuredNext?.scheduledAt ? configuredNext : undefined) ??
+    scheduledUpcoming[0] ??
+    configuredNext ??
     matches.find((m) => m.status === 'upcoming' && m.player1Id && m.player2Id) ??
     matches[0];
 
@@ -154,9 +161,16 @@ export function HeroCountdown({
       <div className="p-5 sm:p-7 grid grid-cols-1 xl:grid-cols-12 gap-6 items-center">
         {/* Left: Countdown Clock */}
         <div className="xl:col-span-5 space-y-3">
-          <div className="inline-flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#81B64C]">
-            <Clock className="w-4 h-4" />
-            Next Match • {formatUkDateTime(targetIso)}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#81B64C]">
+              <Clock className="w-4 h-4" />
+              Next Match • {formatUkDateTime(targetIso)}
+            </div>
+            {nextMatch?.hasGames && nextMatch.scheduledAt && !countdown.isExpired && (
+              <span className="px-2 py-0.5 rounded bg-[#81B64C]/20 border border-[#81B64C]/40 text-[10px] font-display font-bold uppercase text-[#81B64C]">
+                Scheduled & Armed
+              </span>
+            )}
           </div>
 
           <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">

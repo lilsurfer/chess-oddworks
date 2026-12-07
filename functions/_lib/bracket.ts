@@ -100,6 +100,42 @@ export function computeLiveBroadcastState(
   };
 }
 
+export async function syncNextHeroSetting(db: D1Database): Promise<void> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, scheduled_at FROM matches
+       WHERE status = 'upcoming'
+         AND player1_id IS NOT NULL
+         AND player2_id IS NOT NULL
+         AND scheduled_at IS NOT NULL`
+    )
+    .all<{ id: string; scheduled_at: string }>();
+
+  const valid = results
+    .map((r) => ({ id: r.id, scheduled_at: r.scheduled_at, ms: Date.parse(r.scheduled_at) }))
+    .filter((r) => !Number.isNaN(r.ms))
+    .sort((a, b) => a.ms - b.ms);
+
+  if (valid.length === 0) return;
+
+  const next = valid[0];
+  const nowIso = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO site_settings (key, value, updated_at) VALUES ('next_match_id', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+      .bind(next.id, nowIso),
+    db
+      .prepare(
+        `INSERT INTO site_settings (key, value, updated_at) VALUES ('next_match_at', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+      .bind(next.scheduled_at, nowIso),
+  ]);
+}
+
 export async function advanceBracket(
   db: D1Database,
   match: MatchRow,
@@ -164,6 +200,8 @@ export async function advanceBracket(
         .run();
     }
   }
+
+  await syncNextHeroSetting(db);
 }
 
 export async function reconcileLiveMatches(db: D1Database, nowMs = Date.now()): Promise<void> {

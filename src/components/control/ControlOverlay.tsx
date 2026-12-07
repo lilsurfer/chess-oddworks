@@ -375,25 +375,38 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
 
               {/* Match Broadcast Controls */}
               <div className="space-y-2.5">
-                <h3 className="font-display font-bold text-sm text-white">Match Broadcast Controls</h3>
+                <h3 className="font-display font-bold text-sm text-white">Match Planner & Broadcast Queue</h3>
                 {state.matches
                   .filter((m) => m.player1Id && m.player2Id && m.status !== 'inactive')
                   .map((m) => {
                     const p1 = teacherMap.get(m.player1Id ?? '');
                     const p2 = teacherMap.get(m.player2Id ?? '');
+                    const isArmed = m.status === 'upcoming' && m.hasGames && Boolean(m.scheduledAt);
                     return (
                       <div
                         key={m.id}
                         className="bg-[#21201D] border border-[#3A3733] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3"
                       >
-                        <div>
-                          <div className="text-xs font-display font-bold text-white">
-                            [{m.status.toUpperCase()}] {m.id}: {p1?.name} vs {p2?.name}
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-display font-bold text-white">
+                            <span>
+                              [{m.status.toUpperCase()}] {m.id}: {p1?.name} vs {p2?.name}
+                            </span>
+                            {isArmed && (
+                              <span className="px-2 py-0.5 rounded bg-[#81B64C]/20 border border-[#81B64C]/40 text-[10px] text-[#81B64C] uppercase">
+                                Armed (Auto-Starts)
+                              </span>
+                            )}
+                            {m.status === 'upcoming' && !m.hasGames && (
+                              <span className="px-2 py-0.5 rounded bg-[#E58F2A]/20 border border-[#E58F2A]/40 text-[10px] text-[#E58F2A] uppercase">
+                                Needs Game
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-[#8B8987]">
                             {m.hasGames
                               ? `${m.games.length} simulated game(s) ready${m.status === 'upcoming' && m.scheduledAt ? ` • Auto-starts at ${formatUkDateTime(m.scheduledAt)}` : ''}`
-                              : 'No game simulated yet (run Match Simulator & Save Ready to auto-start)'}{' '}
+                              : 'No game simulated yet'}{' '}
                             • Pace: {m.moveIntervalMs}ms
                             {m.status !== 'upcoming' || !m.hasGames ? ` • ${formatUkDateTime(m.scheduledAt)}` : ''}
                             {m.liveState
@@ -403,6 +416,15 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {m.status === 'upcoming' && !m.hasGames && (
+                            <button
+                              onClick={() => setActiveTab('simulator')}
+                              className="btn-chess-green px-3 py-1.5 rounded text-xs font-bold cursor-pointer"
+                            >
+                              Simulate Game
+                            </button>
+                          )}
+
                           {m.status === 'upcoming' && m.hasGames && (
                             <button
                               onClick={() =>

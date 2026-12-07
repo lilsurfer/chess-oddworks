@@ -1,5 +1,5 @@
 import { requireAdminSession } from '../../../../_lib/adminAuth';
-import { advanceBracket } from '../../../../_lib/bracket';
+import { advanceBracket, syncNextHeroSetting } from '../../../../_lib/bracket';
 import { jsonResponse } from '../../../../_lib/crypto';
 import { Env, GameRow, MatchRow } from '../../../../_lib/types';
 
@@ -134,15 +134,38 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         await advanceBracket(env.DB, match, winnerId, loserId);
       }
     } else {
-      const clearExpiredSched =
-        match.scheduled_at && Date.parse(match.scheduled_at) <= Date.now() ? null : match.scheduled_at;
+      const nextScheduledAt =
+        body.scheduledAt !== undefined
+          ? body.scheduledAt
+          : match.scheduled_at && Date.parse(match.scheduled_at) <= Date.now()
+            ? null
+            : match.scheduled_at;
       await env.DB.prepare(
         `UPDATE matches
          SET move_interval_ms = ?, scheduled_at = ?, updated_at = ?
          WHERE id = ?`
       )
-        .bind(interval, clearExpiredSched, nowIso, matchId)
+        .bind(interval, nextScheduledAt, nowIso, matchId)
         .run();
+
+      if (body.setAsNextHero) {
+        await env.DB.prepare(
+          `INSERT INTO site_settings (key, value, updated_at) VALUES ('next_match_id', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+        )
+          .bind(matchId, nowIso)
+          .run();
+        if (nextScheduledAt) {
+          await env.DB.prepare(
+            `INSERT INTO site_settings (key, value, updated_at) VALUES ('next_match_at', ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+          )
+            .bind(nextScheduledAt, nowIso)
+            .run();
+        }
+      } else if (body.scheduledAt !== undefined) {
+        await syncNextHeroSetting(env.DB);
+      }
     }
 
     return jsonResponse({ ok: true });
@@ -262,6 +285,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
           .bind(sched, nowIso)
           .run();
       }
+    } else {
+      await syncNextHeroSetting(env.DB);
     }
     return jsonResponse({ ok: true });
   }
