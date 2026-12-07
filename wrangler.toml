@@ -1,0 +1,8 @@
+name = "chess-oddworks"
+compatibility_date = "2025-04-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chess-oddworks-db"
+database_id = "507a8146-f30e-43d5-83d3-83e1cc4ee2a9"
