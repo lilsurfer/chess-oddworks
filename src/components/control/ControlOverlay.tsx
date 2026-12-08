@@ -104,8 +104,12 @@ export function ControlOverlay({ onClose, onDataChanged }: ControlOverlayProps) 
       await adminLogin(cleaned);
       setPasscode('');
       await loadAdminState();
-    } catch {
-      setAuthError('Invalid verification');
+    } catch (err) {
+      if (err instanceof TypeError) {
+        setAuthError('Connection blocked — disable ad blocker for this site or refresh');
+      } else {
+        setAuthError('Invalid verification');
+      }
     } finally {
       setSubmittingAuth(false);
     }

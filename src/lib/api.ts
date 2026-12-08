@@ -8,7 +8,7 @@ import {
 
 const VOTER_TOKEN_KEY = 'chess_oddworks_voter_token';
 const NICKNAME_KEY = 'chess_oddworks_nickname';
-const METRICS_BASE = '/api/v1/metrics/7d9e4a2f';
+const CONTROL_BASE = '/api/v1/boards/9c4f2b8e';
 
 export function getOrCreateVoterToken(): string {
   try {
@@ -109,23 +109,23 @@ export function fetchLeaderboard(): Promise<LeaderboardPayload> {
   return apiFetch<LeaderboardPayload>('/api/leaderboard');
 }
 
-// Stealth Admin API calls (all POST-only under /api/v1/metrics/7d9e4a2f/...)
+// Stealth Admin API calls (all POST-only under /api/v1/boards/9c4f2b8e/...)
 export function adminLogin(passcode: string): Promise<{ ok: true }> {
-  return apiFetch(`${METRICS_BASE}/auth`, {
+  return apiFetch(`${CONTROL_BASE}/verify`, {
     method: 'POST',
     body: JSON.stringify({ passcode }),
   });
 }
 
 export function adminLogout(): Promise<{ ok: true }> {
-  return apiFetch(`${METRICS_BASE}/logout`, {
+  return apiFetch(`${CONTROL_BASE}/close`, {
     method: 'POST',
     body: JSON.stringify({}),
   });
 }
 
 export function adminFetchState(): Promise<AdminStatePayload> {
-  return apiFetch(`${METRICS_BASE}/state`, {
+  return apiFetch(`${CONTROL_BASE}/snapshot`, {
     method: 'POST',
     body: JSON.stringify({}),
   });
@@ -145,7 +145,7 @@ export function adminMatchAction(payload: {
   votingLocked?: boolean;
   archiveOld?: boolean;
 }): Promise<{ ok: true }> {
-  return apiFetch(`${METRICS_BASE}/matches`, {
+  return apiFetch(`${CONTROL_BASE}/matches`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -158,7 +158,7 @@ export function adminUpdateTeacher(payload: {
   elo?: number;
   avatarPath?: string;
 }): Promise<{ ok: true }> {
-  return apiFetch(`${METRICS_BASE}/teachers`, {
+  return apiFetch(`${CONTROL_BASE}/teachers`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -171,7 +171,7 @@ export function adminSiteAction(payload: {
   enabled?: boolean;
   backup?: unknown;
 }): Promise<Record<string, unknown>> {
-  return apiFetch(`${METRICS_BASE}/site`, {
+  return apiFetch(`${CONTROL_BASE}/site`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
